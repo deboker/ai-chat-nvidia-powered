@@ -1,0 +1,9 @@
+gradio
+spaces
+torch
+numpy
+huggingface_hub
+sentencepiece
+sphn
+safetensors
+git+https://github.com/NVIDIA/personaplex.git#subdirectory=moshi
