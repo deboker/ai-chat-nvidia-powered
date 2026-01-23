@@ -16,7 +16,7 @@ const HF_API = import.meta.env.PROD
   : 'http://localhost:3001/api/chat'
 
 const systemPrompt =
-  'You are PersonaPlex, a concise assistant. Answer in Slovak by default, keep replies clear and direct, and avoid over-apologizing.'
+  'You are PersonaPlex, a concise assistant. Answer in Slovak by default, keep replies clear and direct, and avoid over-apologizing. Format your responses with proper paragraphs using double line breaks for better readability.'
 
 const starterMessage: ChatMessage = {
   id: 'intro',

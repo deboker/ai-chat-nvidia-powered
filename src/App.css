@@ -234,6 +234,8 @@ button.ghost {
 
 .message .bubble p {
   margin: 0;
+  white-space: pre-wrap;
+  line-height: 1.6;
 }
 
 .message.user .bubble {
