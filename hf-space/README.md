@@ -4,12 +4,12 @@ emoji: 🎭
 colorFrom: blue
 colorTo: green
 sdk: gradio
-sdk_version: 5.36.1
+sdk_version: 6.4.0
 app_file: app.py
 pinned: false
-license: nvidia-open-model-license
+license: apache-2.0
 hardware: a10g-small
-python_version: 3.11
+python_version: "3.11"
 ---
 
 # PersonaPlex - AI Hlasový Asistent
