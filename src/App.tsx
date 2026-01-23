@@ -1,198 +1,196 @@
-import type { FormEvent } from 'react'
 import { useEffect, useRef, useState } from 'react'
+import { Client } from '@gradio/client'
 import './App.css'
 
-type ChatRole = 'user' | 'assistant'
-
-type ChatMessage = {
+type VoiceMessage = {
   id: string
-  role: ChatRole
-  content: string
+  role: 'user' | 'assistant'
+  audioUrl?: string
+  text: string
+  isPlaying?: boolean
 }
 
-const HF_MODEL = 'nvidia/personaplex-7b-v1'
-const HF_API = import.meta.env.PROD
-  ? 'https://ai-chat-nvidia-powered.onrender.com/api/chat'
-  : 'http://localhost:3001/api/chat'
+const SPACE_URL = 'https://deboker-personaplex-sk.hf.space'
 
-const systemPrompt =
-  'You are PersonaPlex, a concise assistant. Answer in Slovak by default, keep replies clear and direct, and avoid over-apologizing. Format your responses with proper paragraphs using double line breaks for better readability.'
+const VOICES = [
+  'NATF0', 'NATF1', 'NATF2', 'NATF3',
+  'NATM0', 'NATM1', 'NATM2', 'NATM3',
+]
 
-const starterMessage: ChatMessage = {
-  id: 'intro',
-  role: 'assistant',
-  content:
-    'Ahoj, som PersonaPlex 7B. Spýtaj sa ma na čokoľvek a ja ti odpoviem stručne a priamo.',
-}
-
-const quickPrompts = [
-  'Zhrň mi tento projekt v bodoch, na čo slúži a ako sa používa.',
-  'Vytvor krátky onboarding text pre nového používateľa tohto chatbota.',
-  'Napíš tri tipy, ako získať presnejšie odpovede od modelu.',
-  'Vyrob príklad promptu pre brainstorming marketingových nápadov.',
+const EXAMPLE_PERSONAS = [
+  'You are a friendly assistant. Be concise and clear.',
+  'You are a wise teacher who explains things simply.',
+  'You are a technical expert who helps with programming.',
 ]
 
 function App() {
-  const [messages, setMessages] = useState<ChatMessage[]>([starterMessage])
-  const [input, setInput] = useState('')
-  const [isLoading, setIsLoading] = useState(false)
+  const [messages, setMessages] = useState<VoiceMessage[]>([])
+  const [isRecording, setIsRecording] = useState(false)
+  const [isProcessing, setIsProcessing] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [persona, setPersona] = useState(EXAMPLE_PERSONAS[0])
+  const [voice, setVoice] = useState('NATF2')
+
+  const mediaRecorderRef = useRef<MediaRecorder | null>(null)
+  const audioChunksRef = useRef<Blob[]>([])
   const scrollRef = useRef<HTMLDivElement>(null)
-  const abortRef = useRef<AbortController | null>(null)
 
   useEffect(() => {
-    const el = scrollRef.current
-    if (el) {
-      el.scrollTop = el.scrollHeight
-    }
+    scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight, behavior: 'smooth' })
   }, [messages])
 
-  const handleSubmit = async (event: FormEvent) => {
-    event.preventDefault()
-    if (!input.trim() || isLoading) return
+  const startRecording = async () => {
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true })
+      const mediaRecorder = new MediaRecorder(stream)
 
-    const userMessage: ChatMessage = {
-      id: crypto.randomUUID(),
-      role: 'user',
-      content: input.trim(),
+      audioChunksRef.current = []
+
+      mediaRecorder.ondataavailable = (event) => {
+        audioChunksRef.current.push(event.data)
+      }
+
+      mediaRecorder.onstop = async () => {
+        const audioBlob = new Blob(audioChunksRef.current, { type: 'audio/wav' })
+        await processAudio(audioBlob)
+        stream.getTracks().forEach(track => track.stop())
+      }
+
+      mediaRecorder.start()
+      mediaRecorderRef.current = mediaRecorder
+      setIsRecording(true)
+      setError(null)
+    } catch (err) {
+      setError('Failed to access microphone.')
+      console.error(err)
     }
-
-    const history = [...messages, userMessage]
-    setMessages(history)
-    setInput('')
-    await streamResponse(history)
   }
 
-  const streamResponse = async (history: ChatMessage[]) => {
-    setIsLoading(true)
+  const stopRecording = () => {
+    if (mediaRecorderRef.current && isRecording) {
+      mediaRecorderRef.current.stop()
+      setIsRecording(false)
+    }
+  }
+
+  const processAudio = async (audioBlob: Blob) => {
+    setIsProcessing(true)
     setError(null)
 
-    const controller = new AbortController()
-    abortRef.current = controller
+    const userAudioUrl = URL.createObjectURL(audioBlob)
+    const userMessageId = crypto.randomUUID()
 
-    const assistantId = crypto.randomUUID()
-    setMessages((prev) => [...prev, { id: assistantId, role: 'assistant', content: '' }])
+    setMessages(prev => [...prev, {
+      id: userMessageId,
+      role: 'user',
+      audioUrl: userAudioUrl,
+      text: 'Recorded message',
+    }])
 
     try {
-      const response = await fetch(HF_API, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          model: HF_MODEL,
-          stream: true,
-          temperature: 0.6,
-          max_tokens: 500,
-          messages: [
-            { role: 'system', content: systemPrompt },
-            ...history.map(({ role, content }) => ({ role, content })),
-          ],
-        }),
-        signal: controller.signal,
+      const client = await Client.connect(SPACE_URL)
+
+      // Convert Blob to File for Gradio
+      const audioFile = new File([audioBlob], 'recording.wav', { type: 'audio/wav' })
+
+      // Use named endpoint
+      const result = await client.predict('/generate_response', {
+        audio_input: audioFile,
+        persona: persona,
+        voice: voice,
       })
 
-      if (!response.ok) {
-        const detail = await response.text()
-        throw new Error(detail || 'Model vrátil chybu.')
+      console.log('Result:', result)
+      const [audioResult, textResult] = result.data as [any, string]
+
+      let assistantAudioUrl: string | undefined
+      if (audioResult && audioResult.url) {
+        assistantAudioUrl = audioResult.url
       }
 
-      const reader = response.body?.getReader()
-      if (!reader) {
-        throw new Error('Stream nie je k dispozícii.')
+      const assistantMessageId = crypto.randomUUID()
+      setMessages(prev => [...prev, {
+        id: assistantMessageId,
+        role: 'assistant',
+        audioUrl: assistantAudioUrl,
+        text: textResult || 'Response without text',
+      }])
+
+      // Auto-play assistant response
+      if (assistantAudioUrl) {
+        const audio = new Audio(assistantAudioUrl)
+        audio.play().catch(console.error)
       }
 
-      const decoder = new TextDecoder()
-      let buffer = ''
-
-      while (true) {
-        const { value, done } = await reader.read()
-        if (done) break
-
-        buffer += decoder.decode(value, { stream: true })
-        const lines = buffer.split('\n')
-        buffer = lines.pop() ?? ''
-
-        for (const raw of lines) {
-          const line = raw.trim()
-          if (!line.startsWith('data:')) continue
-
-          const payload = line.replace(/^data:\s*/, '')
-          if (payload === '[DONE]') {
-            await reader.cancel()
-            return
-          }
-
-          try {
-            const parsed = JSON.parse(payload)
-            const delta =
-              parsed.choices?.[0]?.delta?.content ??
-              parsed.choices?.[0]?.message?.content ??
-              ''
-
-            if (delta) {
-              setMessages((prev) =>
-                prev.map((msg) =>
-                  msg.id === assistantId ? { ...msg, content: msg.content + delta } : msg,
-                ),
-              )
-            }
-          } catch {
-            // ignore non-JSON control lines
-          }
-        }
-      }
     } catch (err) {
-      setMessages((prev) =>
-        prev.filter(
-          (msg) => !(msg.id === assistantId && msg.role === 'assistant' && msg.content === ''),
-        ),
-      )
-      setError(err instanceof Error ? err.message : 'Neznáma chyba pri volaní modelu.')
+      setError(err instanceof Error ? err.message : 'Error processing audio.')
+      console.error(err)
     } finally {
-      setIsLoading(false)
-      abortRef.current = null
+      setIsProcessing(false)
     }
   }
 
-  const handleStop = () => {
-    abortRef.current?.abort()
-    abortRef.current = null
-    setIsLoading(false)
-  }
+  const playAudio = (url: string, messageId: string) => {
+    const audio = new Audio(url)
 
-  const handleQuickPrompt = (text: string) => {
-    setInput(text)
+    setMessages(prev => prev.map(msg =>
+      msg.id === messageId ? { ...msg, isPlaying: true } : msg
+    ))
+
+    audio.onended = () => {
+      setMessages(prev => prev.map(msg =>
+        msg.id === messageId ? { ...msg, isPlaying: false } : msg
+      ))
+    }
+
+    audio.play().catch(console.error)
   }
 
   return (
     <div className="page">
       <div className="glow glow-a" />
       <div className="glow glow-b" />
+
       <header className="hero">
         <div>
-          <p className="eyebrow">PersonaPlex · Hugging Face</p>
+          <p className="eyebrow">PersonaPlex · Voice AI</p>
           <h1>
-            Moderný AI chat nad modelom <span>nvidia/personaplex-7b-v1</span>.
+            🎤 Voice AI Assistant <span>PersonaPlex 7B</span>
           </h1>
           <p className="lede">
-            Streamované odpovede, okamžitá spätná väzba a čisté UI pripravené na deploy.
+            Talk to an AI assistant with customizable personality and voice. Powered by NVIDIA PersonaPlex.
           </p>
           <div className="chips">
-            <span className="chip">Model: {HF_MODEL}</span>
-            <span className="chip">Streaming</span>
-            <span className="chip">TypeScript + Vite</span>
-            <span className="chip chip-success">Backend pripravený</span>
+            <span className="chip">Speech-to-Speech</span>
+            <span className="chip">Real-time</span>
+            <span className="chip chip-success">Multi-language</span>
           </div>
         </div>
+
         <div className="info-card">
           <div>
-            <p className="muted">System prompt</p>
-            <p className="mono">{systemPrompt}</p>
+            <label className="muted">AI Personality</label>
+            <select
+              value={persona}
+              onChange={(e) => setPersona(e.target.value)}
+              className="persona-select"
+            >
+              {EXAMPLE_PERSONAS.map((p, i) => (
+                <option key={i} value={p}>{p.slice(0, 50)}...</option>
+              ))}
+            </select>
           </div>
-          <div className="cta-row">
-            <span className="badge">Real-time</span>
-            <span className="badge ghost">Bez backendu</span>
+          <div>
+            <label className="muted">Voice</label>
+            <select
+              value={voice}
+              onChange={(e) => setVoice(e.target.value)}
+              className="voice-select"
+            >
+              {VOICES.map(v => (
+                <option key={v} value={v}>{v}</option>
+              ))}
+            </select>
           </div>
         </div>
       </header>
@@ -202,71 +200,76 @@ function App() {
           <div className="chat-header">
             <div>
               <p className="muted">PersonaPlex</p>
-              <strong>Konverzácia</strong>
-            </div>
-            <div className="actions">
-              <button className="ghost" type="button" onClick={handleStop} disabled={!isLoading}>
-                Stop
-              </button>
+              <strong>Voice Conversation</strong>
             </div>
           </div>
 
           <div className="message-list" ref={scrollRef}>
+            {messages.length === 0 && (
+              <div className="empty-state">
+                <p>👆 Click the microphone button and start speaking</p>
+              </div>
+            )}
+
             {messages.map((message) => (
               <div key={message.id} className={`message ${message.role}`}>
                 <div className="avatar">{message.role === 'assistant' ? '🤖' : '👤'}</div>
                 <div className="bubble">
-                  <p>{message.content}</p>
+                  {message.audioUrl && (
+                    <button
+                      className="audio-play-btn"
+                      onClick={() => playAudio(message.audioUrl!, message.id)}
+                      disabled={message.isPlaying}
+                    >
+                      {message.isPlaying ? '🔊' : '▶️'} Play
+                    </button>
+                  )}
+                  <p>{message.text}</p>
                 </div>
               </div>
             ))}
-            {isLoading && (
+
+            {isProcessing && (
               <div className="message assistant placeholder">
                 <div className="avatar">🤖</div>
-                <div className="bubble">Model odpovedá…</div>
+                <div className="bubble">Processing your message...</div>
               </div>
             )}
           </div>
 
           {error && <div className="error">{error}</div>}
 
-          <form className="input-row" onSubmit={handleSubmit}>
-            <textarea
-              value={input}
-              onChange={(e) => setInput(e.target.value)}
-              placeholder="Zadaj otázku alebo požiadavku…"
-              rows={3}
-              disabled={isLoading}
-            />
-            <div className="input-actions">
-              <button type="submit" disabled={!input.trim() || isLoading}>
-                Poslať
-              </button>
-            </div>
-          </form>
+          <div className="voice-controls">
+            <button
+              className={`mic-button ${isRecording ? 'recording' : ''}`}
+              onClick={isRecording ? stopRecording : startRecording}
+              disabled={isProcessing}
+            >
+              {isRecording ? (
+                <>⏹ Stop Recording</>
+              ) : (
+                <>🎤 Record Message</>
+              )}
+            </button>
+            {isRecording && <span className="recording-indicator">● Recording...</span>}
+          </div>
         </section>
 
         <aside className="side-panel">
           <div className="side-card">
-            <p className="muted">Rýchle prompty</p>
-            <div className="prompt-grid">
-              {quickPrompts.map((prompt) => (
-                <button
-                  type="button"
-                  key={prompt}
-                  className="prompt"
-                  onClick={() => handleQuickPrompt(prompt)}
-                >
-                  {prompt}
-                </button>
-              ))}
-            </div>
+            <p className="muted">How to use</p>
+            <ol className="instructions">
+              <li>Click the microphone button</li>
+              <li>Speak your question or request</li>
+              <li>Stop recording</li>
+              <li>AI responds with voice and text</li>
+            </ol>
           </div>
+
           <div className="side-card compact">
             <p className="muted">Tip</p>
             <p>
-              Sleduj dĺžku promptu a jasnosť inštrukcií. Model PersonaPlex reaguje najlepšie na
-              konkrétne zadania.
+              Speak clearly and concisely. PersonaPlex supports natural conversation including interruptions.
             </p>
           </div>
         </aside>
