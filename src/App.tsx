@@ -41,17 +41,33 @@ function App() {
 
   const startRecording = async () => {
     try {
+      // Check browser support
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+        setError('Your browser does not support audio recording. Please use Chrome, Firefox, or Edge.')
+        return
+      }
+
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true })
-      const mediaRecorder = new MediaRecorder(stream)
+
+      // Try different MIME types for browser compatibility
+      const mimeType = MediaRecorder.isTypeSupported('audio/webm')
+        ? 'audio/webm'
+        : MediaRecorder.isTypeSupported('audio/mp4')
+        ? 'audio/mp4'
+        : 'audio/wav'
+
+      const mediaRecorder = new MediaRecorder(stream, { mimeType })
 
       audioChunksRef.current = []
 
       mediaRecorder.ondataavailable = (event) => {
-        audioChunksRef.current.push(event.data)
+        if (event.data.size > 0) {
+          audioChunksRef.current.push(event.data)
+        }
       }
 
       mediaRecorder.onstop = async () => {
-        const audioBlob = new Blob(audioChunksRef.current, { type: 'audio/wav' })
+        const audioBlob = new Blob(audioChunksRef.current, { type: mimeType })
         await processAudio(audioBlob)
         stream.getTracks().forEach(track => track.stop())
       }
@@ -61,7 +77,17 @@ function App() {
       setIsRecording(true)
       setError(null)
     } catch (err) {
-      setError('Failed to access microphone.')
+      if (err instanceof Error) {
+        if (err.name === 'NotAllowedError') {
+          setError('Microphone access denied. Please allow microphone access and try again.')
+        } else if (err.name === 'NotFoundError') {
+          setError('No microphone found. Please connect a microphone and try again.')
+        } else {
+          setError(`Failed to access microphone: ${err.message}`)
+        }
+      } else {
+        setError('Failed to access microphone.')
+      }
       console.error(err)
     }
   }
