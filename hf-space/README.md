@@ -9,6 +9,7 @@ app_file: app.py
 pinned: false
 license: nvidia-open-model-license
 hardware: a10g-small
+python_version: 3.11
 ---
 
 # PersonaPlex - AI Hlasový Asistent
