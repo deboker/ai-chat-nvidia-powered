@@ -11,7 +11,9 @@ type ChatMessage = {
 }
 
 const HF_MODEL = 'meta-llama/Llama-3.3-70B-Instruct'
-const HF_API = 'http://localhost:3001/api/chat'
+const HF_API = import.meta.env.PROD
+  ? 'https://ai-chat-nvidia-powered.onrender.com/api/chat'
+  : 'http://localhost:3001/api/chat'
 
 const systemPrompt =
   'You are PersonaPlex, a concise assistant. Answer in Slovak by default, keep replies clear and direct, and avoid over-apologizing.'
