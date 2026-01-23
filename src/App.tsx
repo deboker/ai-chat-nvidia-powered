@@ -10,7 +10,7 @@ type ChatMessage = {
   content: string
 }
 
-const HF_MODEL = 'meta-llama/Llama-3.3-70B-Instruct'
+const HF_MODEL = 'nvidia/personaplex-7b-v1'
 const HF_API = import.meta.env.PROD
   ? 'https://ai-chat-nvidia-powered.onrender.com/api/chat'
   : 'http://localhost:3001/api/chat'
