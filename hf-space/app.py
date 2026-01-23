@@ -6,8 +6,13 @@ import os
 import tarfile
 from pathlib import Path
 from typing import Optional
-from huggingface_hub import hf_hub_download
+from huggingface_hub import hf_hub_download, login
 import sentencepiece
+
+# Login to Hugging Face if token is available
+HF_TOKEN = os.environ.get("HF_TOKEN")
+if HF_TOKEN:
+    login(token=HF_TOKEN)
 
 # Configuration
 HF_REPO = "nvidia/personaplex-7b-v1"
