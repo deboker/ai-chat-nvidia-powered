@@ -1,6 +1,6 @@
 gradio
 spaces
-torch
+torch<2.5,>=2.2.0
 numpy
 huggingface_hub
 sentencepiece
